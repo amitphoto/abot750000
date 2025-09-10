@@ -1,0 +1,73 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper functions
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return request.auth.uid == userId;
+    }
+    
+    function isAdmin() {
+        return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isAdmin == true;
+    }
+
+    // Rules for 'users' collection
+    match /users/{userId} {
+      // Any signed-in user can create their own profile.
+      allow create: if isSignedIn() && isOwner(userId);
+      // Only the owner or an admin can read a user's profile.
+      allow read: if isSignedIn() && (isOwner(userId) || isAdmin());
+      // A user can only update their own profile.
+      allow update: if isSignedIn() && isOwner(userId);
+      // Only an admin can delete a user's profile.
+      allow delete: if isAdmin();
+    }
+    
+    // Rules for 'inquiries' collection
+    match /inquiries/{inquiryId} {
+        // Anyone can create an inquiry (e.g., from the contact form).
+        allow create: if true;
+        // Only admins can read or update inquiries.
+        allow read, update, delete: if isSignedIn() && isAdmin();
+    }
+    
+    // Rules for 'feedback' collection
+    match /feedback/{feedbackId} {
+        // Anyone can create feedback.
+        allow create: if true;
+        // Only admins can read or update feedback.
+        allow read, update, delete: if isSignedIn() && isAdmin();
+    }
+
+    // Rules for financial data collections
+    match /{collection}/{docId} {
+      // Applies to analysisReports, loanSuggestions, taxPlans, balanceSheets, schemeEligibilities, goals, tasks, etc.
+      allow read, write, delete: if isSignedIn() && request.auth.uid == resource.data.uid;
+    }
+    
+    // Rules for 'advertisements' collection
+    match /advertisements/{adId} {
+        // Any signed-in user can create an ad.
+        allow create: if isSignedIn();
+        // Any user can read ads.
+        allow read: if true;
+        // Only the owner or an admin can update/delete.
+        allow update, delete: if isSignedIn() && (isOwner(resource.data.uid) || isAdmin());
+    }
+
+    // Rules for 'userSavings'
+    match /userSavings/{savingId} {
+        // A user can only create savings entries for themselves.
+        allow create: if isSignedIn() && isOwner(request.resource.data.uid);
+        // A user can only read their own savings entries. Admins can read anyone's.
+        allow read: if isSignedIn() && (isOwner(resource.data.uid) || isAdmin());
+        // Savings entries are append-only, so updates/deletes are disallowed.
+        allow update, delete: if false;
+    }
+  }
+}
